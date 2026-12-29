@@ -8,6 +8,20 @@ from adtk.metrics import f1_score, iou, precision, recall
 
 n = float("nan")
 
+
+def test_recall_with_shared_and_split_predictions():
+    t = pd.date_range("2020-01-01", periods=20, freq="h")
+    truth = [(t[12], t[18]), t[9], t[0], (t[1], t[5]), t[19]]
+    predictions = [(t[17], t[18]), (t[12], t[14]), (t[0], t[9])]
+
+    # One prediction covers two points at its ends and an interval.
+    # The final interval is covered for three of its six hours in total.
+    assert recall(truth, predictions, thresh=0.5) == 4 / 5
+    assert recall(truth, predictions, thresh=0.6) == 3 / 5
+    assert recall(truth, []) == 0
+
+
+
 s_true = pd.Series(
     [0, 0, 1, 1, 0, 1, 0, n, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, n, 0, 0, 1, 0, 0],
     pd.date_range(start=0, periods=24, freq="1d"),

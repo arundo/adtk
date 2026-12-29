@@ -1,7 +1,7 @@
 """Module for metrics that scores predicted anomaly list against ground truth.
 """
 
-from typing import Dict, List, Tuple, Union, overload
+from typing import Dict, List, Tuple, Union, cast, overload
 
 import pandas as pd
 
@@ -140,46 +140,40 @@ def recall(
             col: recall(y_true[col], y_pred[col]) for col in y_true.columns
         }
     elif isinstance(y_true, list) and isinstance(y_pred, list):
-        y_true = validate_events(y_true)
-        if not y_true:
+        truth = cast(
+            List[Tuple[pd.Timestamp, pd.Timestamp]],
+            validate_events(y_true, point_as_interval=True),
+        )
+        if not truth:
             return float("nan")
-        y_int = AndAggregator().aggregate({"y_true": y_true, "y_pred": y_pred})
+        predictions = cast(
+            List[Tuple[pd.Timestamp, pd.Timestamp]],
+            validate_events(y_pred, point_as_interval=True),
+        )
+
+        # The two validated lists are sorted and disjoint within each list.
+        # A prediction may cover several true events, so advance past it only
+        # once its end is strictly before the next true event.
+        first = 0
         n_hit = 0
-        for w_true in y_true:
-            if isinstance(w_true, tuple):
-                true_start = w_true[0]
-                true_end = w_true[1]
-            else:
-                true_start = w_true
-                true_end = w_true
-            len_w_true = true_end - true_start
-            if len_w_true > pd.Timedelta(0):
-                len_overlap = pd.Timedelta(0)
-                for w_int in y_int:
-                    if isinstance(w_int, tuple):
-                        int_start = w_int[0]
-                        int_end = w_int[1]
-                    else:
-                        int_start = w_int
-                        int_end = w_int
-                    len_overlap += max(
-                        pd.Timedelta(0),
-                        min(true_end, int_end) - max(true_start, int_start),
-                    )
-                if len_overlap >= thresh * len_w_true:
+        for start, end in truth:
+            while first < len(predictions) and predictions[first][1] < start:
+                first += 1
+
+            if start == end:
+                if first < len(predictions) and predictions[first][0] <= start:
                     n_hit += 1
-            else:
-                for w_int in y_int:
-                    if isinstance(w_int, tuple):
-                        int_start = w_int[0]
-                        int_end = w_int[1]
-                    else:
-                        int_start = w_int
-                        int_end = w_int
-                    if (int_start <= true_start) and (int_end >= true_end):
-                        n_hit += 1
-                        break
-        return n_hit / len(y_true)
+                continue
+
+            overlap = pd.Timedelta(0)
+            for idx in range(first, len(predictions)):
+                left, right = predictions[idx]
+                if left > end:
+                    break
+                overlap += min(end, right) - max(start, left)
+            if overlap >= thresh * (end - start):
+                n_hit += 1
+        return n_hit / len(truth)
     elif isinstance(y_true, dict) and isinstance(y_pred, dict):
         return {
             key: recall(y_true[key], y_pred[key], thresh=thresh)
