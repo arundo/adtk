@@ -496,3 +496,20 @@ def test_nan():
         ),
     ]
     assert anomaly_list == anomaly_list_true
+
+
+def test_to_labels_short_period_index():
+    start = Timestamp("2023-01-01")
+    event = start + pd.Timedelta("12h")
+    for size in (0, 1):
+        index = pd.date_range(start, periods=size, freq="D")
+        result = to_labels([event], index)
+        pd.testing.assert_series_equal(result, pd.Series(True, index=index))
+        assert not to_labels([event], index, freq_as_period=False).any()
+
+
+def test_to_labels_repeated_points_and_endpoints():
+    t = pd.date_range("2023-01-01", periods=4, freq="D")
+    index = t.insert(1, t[0])
+    events = [t[0], (t[2], t[3]), t[3] + pd.Timedelta("1D")]
+    assert to_labels(events, index).tolist() == [True, True, False, True, True]

@@ -398,38 +398,27 @@ def to_labels(
         raise ValueError("Time index must be monotoic increasing.")
 
     if isinstance(lists, list):
-        labels = pd.Series(False, index=time_index)  # type: pd.Series
-        lists = validate_events(lists)
-        if freq_as_period and (time_index.freq is not None):
-            period_end = pd.date_range(
-                start=time_index[1],
-                periods=len(time_index),
+        labels = np.zeros(len(time_index), dtype=bool)
+        events = validate_events(lists, point_as_interval=True)
+        if not events or time_index.empty:
+            return pd.Series(labels, index=time_index)
+
+        # A sample overlaps a closed event if its end is at or after the
+        # event start and its start is at or before the event end.
+        sample_ends = time_index
+        if freq_as_period and time_index.freq is not None:
+            sample_ends = pd.date_range(
+                start=time_index[0],
+                periods=len(time_index) + 1,
                 freq=time_index.freq,
-            ) - pd.Timedelta(
-                "1ns"
-            )  # type: pd.DatetimeIndex
-            for event in lists:
-                isOverlapped = pd.Series(
-                    index=time_index, dtype=bool
-                )  # type: pd.Series
-                if isinstance(event, tuple):
-                    isOverlapped = (time_index <= event[1]) & (
-                        period_end >= event[0]
-                    )
-                else:
-                    isOverlapped = (time_index <= event) & (
-                        period_end >= event
-                    )
-                labels.loc[isOverlapped] = True
-        else:
-            for event in lists:
-                if isinstance(event, tuple):
-                    labels.loc[
-                        (labels.index >= event[0]) & (labels.index <= event[1])
-                    ] = True
-                else:
-                    labels.loc[labels.index == event] = True
-        return labels
+            )[1:] - pd.Timedelta("1ns")
+
+        starts, ends = zip(*events)
+        left = sample_ends.searchsorted(pd.DatetimeIndex(starts), side="left")
+        right = time_index.searchsorted(pd.DatetimeIndex(ends), side="right")
+        for first, stop in zip(left, right):
+            labels[first:stop] = True
+        return pd.Series(labels, index=time_index)
     elif isinstance(lists, dict):
         labels_df = pd.DataFrame(
             False, index=time_index, columns=lists.keys()
